@@ -1,6 +1,6 @@
 # 短线（20 日）行业 ETF 投研 Agent：量化漏斗 × 重仓穿透 × LLM 公告风险定性
 
-> **在线工作台（GitHub Pages）**：https://lye242358-alt.github.io/short-etf-8agent/
+> **在线工作台（GitHub Pages）**：https://yangchi-whu.github.io/short-etf-8agent/
 > **一句话定位**：规则引擎负责“买哪个、买多少、何时走”，保证可复现、可回测；LLM 只负责规则最不擅长、又能离线评测的一件事——**判断重仓股公告到底是不是风险**，并且受“只能加严”的护栏约束。
 > 产品思考与复盘见 [product/PRD.md](./product/PRD.md)；全部规则见 [strategy_spec.md](./strategy_spec.md)。
 > **看不懂先读 [先读这个_白话说明.md](./先读这个_白话说明.md)；每天只需要看 `reports/日期_今日执行卡.md`。**

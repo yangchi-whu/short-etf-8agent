@@ -91,7 +91,7 @@
         actionUrl: `${repoUrl}/actions/workflows/daily-update-and-pages.yml`,
       };
     }
-    const base = 'https://github.com/lye242358-alt/short-etf-8agent';
+    const base = 'https://github.com/yangchi-whu/short-etf-8agent';
     return {
       repoUrl: base,
       actionUrl: `${base}/actions/workflows/daily-update-and-pages.yml`,

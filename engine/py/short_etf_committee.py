@@ -161,23 +161,14 @@ def build_short_committee_snapshot(
 
     if eng is not None:
         cfg = eng.load_sell_config()
-        short_ledger_path = eng.PATHS.get("short")
-        ledger = (
-            json.loads(short_ledger_path.read_text(encoding="utf-8"))
-            if short_ledger_path and short_ledger_path.is_file()
-            else {"positions": [], "cash": 0.0, "total_contributed": 0.0}
-        )
-        min_score = float((ledger.get("tranche_plan") or {}).get("min_recommend_score", 70.0))
-        ranked = eng._collect_scored_candidates(flow, horizon="short", ledger=ledger, cfg=cfg, min_score=min_score)
-        ranked_fresh = eng._collect_scored_candidates(flow, horizon="short", ledger={"positions": []}, cfg=cfg, min_score=min_score)
-        fresh_map = {r["code"]: r for r in ranked_fresh}
-        picks, _ = eng._pick_today_recommendations(flow, horizon="short", min_score=min_score, ledger=ledger, cfg=cfg)
-        picks_fresh, _ = eng._pick_today_recommendations(flow, horizon="short", min_score=min_score, ledger={"positions": []}, cfg=cfg)
+        empty_ledger = {"positions": [], "cash": 0.0, "total_contributed": 0.0}
+        min_score = 70.0
+        ranked = eng._collect_scored_candidates(flow, horizon="short", ledger=empty_ledger, cfg=cfg, min_score=min_score)
+        picks, _ = eng._pick_today_recommendations(flow, horizon="short", min_score=min_score, ledger=empty_ledger, cfg=cfg)
         for r in ranked:
-            fr = fresh_map.get(r["code"])
-            r["pure_signal_passed"] = not bool(fr.get("cap_blocked")) if fr else (not bool(r.get("cap_blocked")))
-            r["pure_block_reason"] = fr.get("block_reason") if fr else r.get("block_reason")
-        quant_picks = [_slim_candidate(p) for p in (picks or picks_fresh)]
+            r["pure_signal_passed"] = not bool(r.get("cap_blocked"))
+            r["pure_block_reason"] = r.get("block_reason")
+        quant_picks = [_slim_candidate(p) for p in picks]
         quant_candidates = [_slim_candidate(r) for r in ranked[:40]]
 
         # Append remaining sectors from all_horizon_matrix so the web leaderboard covers all ~40 sectors
@@ -240,32 +231,16 @@ def build_short_committee_snapshot(
                 "feeder_c": mx.get("feeder_c"),
             })
 
-        # Read-only L1/L2/L3 active risk snapshot on open positions
-        radar_map = eng._build_radar_map(flow)
-        open_fc = list({p["full_code"] for p in ledger.get("positions", []) if p.get("status", "open") == "open"})
-        import flow_adapter as fa
-        live_q = fa.fetch_live_quotes(open_fc) if open_fc else {}
-        ind_map = {
-            fc: eng._compute_indicators(fc, today, float((live_q.get(fc) or {}).get("price") or 0.0), radar_map)
-            for fc in open_fc
-        }
+        # Market-level L1 regime snapshot only (personal positions excluded from public showcase)
         mkt_node = (flow.get("winrate_radar") or {}).get("market") or {}
         mkt_state = {
             "hs300_above_ma60": bool(mkt_node.get("up")),
             "breadth_ma20_pct": (mkt_node.get("breadth") or {}).get("ma20_pct"),
         }
-        eval_res = eng.evaluate_three_layer_sells("short", ledger, ind_map, mkt_state, cfg, today)
-        sell_alerts = [
-            {k: v for k, v in d.items() if k != "pos_ref"}
-            for d in eval_res["decisions"]
-            if d.get("action") != "HOLD" or (d.get("distance_to_stop_pct") is not None and float(d["distance_to_stop_pct"]) <= 1.5)
-        ]
+        eval_res = eng.evaluate_three_layer_sells("short", empty_ledger, {}, mkt_state, cfg, today)
         portfolio_guard = {
             "version": cfg.get("version"),
             "layer1_market": eval_res["layer1_market"],
-            "layer2_portfolio": eval_res["layer2_portfolio"],
-            "open_position_count": len(eval_res["decisions"]),
-            "sell_or_near_stop_alerts": sell_alerts,
         }
     else:
         leaders = ((flow.get("winrate_radar") or {}).get("tech4d_leaders") or [])[:8]
@@ -298,27 +273,12 @@ def build_short_committee_snapshot(
             if p["code"] not in target_codes and len(target_codes) < max_etfs:
                 target_codes.append(p["code"])
                 selection_reason_map[p["code"]] = f"今日短线正式过线候选（{p['buy_score']}分/{p['buy_grade']}级）"
-        for c_item in quant_candidates:
-            if len(target_codes) >= max_etfs:
-                break
-            if c_item.get("pure_signal_passed") and c_item["code"] not in target_codes:
-                target_codes.append(c_item["code"])
-                selection_reason_map[c_item["code"]] = (
-                    f"今日短线单标的量化过线（{c_item.get('buy_score')}分/{c_item.get('buy_grade')}级 · 组合同源提醒：{c_item.get('block_reason')}）"
-                )
         if not target_codes and quant_candidates:
             top1 = quant_candidates[0]
             target_codes.append(top1["code"])
             selection_reason_map[top1["code"]] = (
                 f"今日无正式过线标的，取技术面头号观察候选复盘（拦截原因：{top1.get('block_reason') or '门禁观察'}）"
             )
-        if portfolio_guard and len(target_codes) < max_etfs:
-            for al in portfolio_guard.get("sell_or_near_stop_alerts") or []:
-                ac = al.get("code")
-                if ac and ac not in target_codes:
-                    target_codes.append(ac)
-                    selection_reason_map[ac] = f"在持短线临近/触发风控线复核（{al.get('status') or al.get('action')}）"
-                    break
 
     # Feeder-C batch lookup for target codes
     feeder_map = {}
@@ -406,18 +366,12 @@ def build_short_committee_snapshot(
             },
         })
 
-    # Attach sanitized full short-term workbench data for the web UI
+    # Attach sanitized full short-term workbench data for the web UI (no personal portfolio positions)
     rad_raw = flow.get("winrate_radar") or {}
     ff_raw = flow.get("fund_flow") or {}
-    short_p = dict((flow.get("three_portfolios") or {}).get("short") or {})
-    short_p.pop("ledger_path", None)
 
     lt_cache_codes = list(target_codes)
-    for pos_item in (short_p.get("positions") or []):
-        cp = pos_item.get("code")
-        if cp and cp not in lt_cache_codes:
-            lt_cache_codes.append(cp)
-    for ldr_item in (rad_raw.get("tech4d_leaders") or [])[:8]:
+    for ldr_item in (rad_raw.get("tech4d_leaders") or [])[:10]:
         cl = ldr_item.get("code")
         if cl and cl not in lt_cache_codes:
             lt_cache_codes.append(cl)
@@ -446,7 +400,7 @@ def build_short_committee_snapshot(
             "top_inflow": (ff_raw.get("top_inflow") or [])[:8],
             "top_outflow": (ff_raw.get("top_outflow") or [])[:8],
         },
-        "short_portfolio": short_p if short_p.get("ok") else None,
+        "short_portfolio": None,
         "lookthrough_by_code": lookthrough_by_code,
     }
 

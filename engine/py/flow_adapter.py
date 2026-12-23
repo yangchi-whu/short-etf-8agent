@@ -2005,31 +2005,12 @@ def _load_single_portfolio(ledger_path: Path, is_intraday: bool, live_cache: dic
 
 
 def load_three_portfolios(is_intraday: bool) -> dict:
-    """Load active short-term ETF paper portfolio."""
-    paths = {
-        "short": PROJECT_ROOT / "data" / "short_ledger.json",
-    }
-    live_cache: dict[str, dict] = {}
-    all_codes = []
-    for p in paths.values():
-        if p.is_file():
-            try:
-                d = json.loads(p.read_text(encoding="utf-8"))
-                all_codes.append(d["benchmark"]["full_code"])
-                all_codes += [x["full_code"] for x in d.get("positions", [])]
-                all_codes += [x["full_code"] for x in d.get("shadow_watch", [])]
-            except Exception:
-                pass
-    if all_codes:
-        try:
-            live_cache = fetch_live_quotes(all_codes)
-        except Exception:
-            live_cache = {}
-    return {k: _load_single_portfolio(p, is_intraday, live_cache) for k, p in paths.items()}
+    """Personal paper-trading ledgers are excluded from the public showcase build."""
+    return {}
 
 
 def load_paper_portfolio(is_intraday: bool) -> dict | None:
-    return load_three_portfolios(is_intraday).get("short")
+    return None
 
 
 def load_tranched_portfolio() -> dict | None:

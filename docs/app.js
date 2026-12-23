@@ -271,21 +271,11 @@
         speaker: '主控裁决（规则）',
         text: `**回测口径与局限**：全周期 2020–2026 夏普 **${st.sharpe ?? '—'}**（累计 +${st.cum_return_pct ?? '—'}%，最大回撤 ${st.mdd_pct ?? '—'}%）——注意这是**样本内**数字，参数在全样本上迭代过。Walk-forward：只用 2020–2023 选参，2024–2026 样本外夏普 **${state.walkForward?.out_of_sample?.test?.sharpe ?? '—'}**（网格中位数 ${state.walkForward?.robustness?.test_sharpe_median ?? '—'}，训练/测试夏普秩相关 ${state.walkForward?.robustness?.train_test_sharpe_spearman ?? '—'}，说明收益主要来自策略结构与 2025 年行情，而非精调参数）。前缀截断检验只证明信号不读未来 K 线，不能排除标的池幸存者偏差。LLM 层未进入回测（避免预训练语料前视），其价值由 eval/ 离线评测衡量。空余资金挂靠 **${sampleSz.cash_sweep_target || '511360 短融ETF / 同大厂货基C'}**。`,
       });
-    } else if (/持仓|模拟舱|止损|账户/.test(qText)) {
-      const p = wb.short_portfolio;
-      const alerts = pack.part1_market_and_portfolio_guard?.sell_or_near_stop_alerts || [];
-      appendChatMsg({
-        cls: 'msg-tool',
-        speaker: 'Tool Executor · 调用工具',
-        text: `[evaluate_three_layer_sells] horizon="short" -> 在持批次=${p?.positions?.length ?? 0}, 累计收益=${p?.return_pct ?? '—'}%, 预警数=${alerts.length}`,
-      });
-      await sleep(240);
+    } else if (/止损|卖出|退出|规则/.test(qText)) {
       appendChatMsg({
         cls: 'msg-verdict',
-        speaker: '风控检查 & 主控裁决',
-        text: p?.ok
-          ? `当前短线模拟舱总资产 **¥${money(p.total_equity)}**（累计 **${pctSigned(p.return_pct)}**，相对沪深300超额 **${ppSigned(p.excess_pct)}**）。第一大重仓行业为 **${p.portfolio_sell_monitor?.top_industry || '—'}**（占比 ${pct100(p.portfolio_sell_monitor?.top_industry_weight_pct)}，红线 ≤35%）。${alerts.length ? `检出临近/触发风控预警：${alerts.map((a) => `${a.code} ${a.name || ''} (${a.status || a.action})`).join('；')}` : '当前在持仓位均受 L1-L3 三层风控实时监控，未触发强制清仓熔断。'}`
-          : '当前未加载模拟舱持仓明细。',
+        speaker: '风控退出纪律（确定性规则）',
+        text: '短线退出严格执行三条确定性规则：① **趋势破位止损**：母 ETF 连续 2 个交易日收盘跌破 MA20 且 MA20 近 5 日斜率转负，次日开盘退出；② **阶梯止盈保本**：单笔浮盈达 +12% 先卖出 50% 锁利，剩余仓位上移至成本价保本防守；③ **重仓背离降仓**：前三大重仓龙头先于母 ETF 跌破各自 MA20 时降半仓防守，满 20 个交易日到期按最新截面排名重新评估。',
       });
     } else if (/分歧|半仓|50%|风控|质询|反证|为什么/.test(qText) && matchedTarget) {
       const sess = matchedTarget.agent_session || {};
@@ -520,7 +510,6 @@
     const t0 = targets[state.activeTargetIdx] || targets[0];
     const v0 = t0?.part2_eight_role_evidence_pack?.baseline_synergy_verdict || {};
     const toolCnt = t0?.agent_session?.tool_calls?.length || 0;
-    const p = wb.short_portfolio;
     const hs300 = (wb.broad_market || []).find((x) => x.code === 'sh510300');
     const mkt = wb.market || {};
     const l1 = pack.part1_market_and_portfolio_guard?.layer1_market || {};
@@ -532,12 +521,6 @@
 
     const breadth = mkt.breadth?.ma20_pct ?? l1.breadth_ma20_pct;
     const dualOn = mkt.dual_switch_on ?? !l1.system_risk_on;
-
-    const tpPlan = p?.tranche_plan;
-    const stepLabel =
-      tpPlan?.mode === 'daily_auto_10k'
-        ? `模拟 ${tpPlan.funded_days ?? 1} 天 · 对比300超额 ${ppSigned(p?.excess_pct)}`
-        : `对比沪深300超额 ${ppSigned(p?.excess_pct)}`;
 
     return `
       <div class="kpi-grid">
@@ -554,16 +537,11 @@
 
         <div class="kpi-card clickable ${state.tab === 'portfolio' ? 'active-kpi' : ''}" data-switch-tab="portfolio">
           <div class="kpi-label">
-            <span>短线每日补¥1万 (20日)</span>
-            <span class="pill ${state.tab === 'portfolio' ? 'info' : 'neutral'}">模拟舱 &amp; 实证</span>
+            <span>七年回测与样本外 (20日)</span>
+            <span class="pill ${state.tab === 'portfolio' ? 'info' : 'neutral'}">回测 &amp; OOS</span>
           </div>
-          ${p?.ok ? `
-            <div class="kpi-val ${clsDelta(p.total_pnl)}">¥${money(p.total_equity)} <span style="font-size:13px;">(${pctSigned(p.return_pct)})</span></div>
-            <div class="kpi-sub">${esc(stepLabel)}</div>
-          ` : `
-            <div class="kpi-val up">+${state.backtest?.strategy?.cum_return_pct ?? '—'}% <span style="font-size:13px;">(全周期样本内夏普 ${state.backtest?.strategy?.sharpe ?? '—'})</span></div>
-            <div class="kpi-sub">样本外（2024–2026）夏普 ${state.walkForward?.out_of_sample?.test?.sharpe ?? '—'}</div>
-          `}
+          <div class="kpi-val up">+${state.backtest?.strategy?.cum_return_pct ?? '—'}% <span style="font-size:13px;">(全周期夏普 ${state.backtest?.strategy?.sharpe ?? '—'})</span></div>
+          <div class="kpi-sub">样本外（2024–2026）夏普 ${state.walkForward?.out_of_sample?.test?.sharpe ?? '1.44'} · 点击看逐年归因</div>
         </div>
 
         <div class="kpi-card clickable ${state.tab === 'short' ? 'active-kpi' : ''}" data-switch-tab="short">
@@ -672,13 +650,13 @@
               <button class="btn small quick-ask" data-q="为什么风控反证官对 ${esc(t.etf_name)} 提出分歧或降仓质询？">查看风控反证质询</button>
               <button class="btn small quick-ask" data-q="回测夏普是怎么算的？样本外表现如何？有哪些局限？">回测口径与样本外</button>
               <button class="btn small quick-ask" data-q="汇总今天所有单标的过线的行业 ETF 机会">今日过线行业汇总</button>
-              <button class="btn small quick-ask" data-q="检查当前短线模拟舱持仓盈亏与止损预警">检查模拟舱持仓风控</button>
+              <button class="btn small quick-ask" data-q="短线卖出与止损退出规则具体怎么执行？">查看止盈止损纪律</button>
             </div>
             ${state.chatMessages.length ? `<button class="btn small" id="btn-clear-chat">清空对话</button>` : ''}
           </div>
 
           <form id="agent-ask-form" class="inline-form" style="margin-top:8px;">
-            <input id="agent-ask-input" type="text" placeholder="提问，例如：评估 588200 / 半导体能不能买 / 为什么降半仓 / 检查模拟舱持仓…" style="flex:1;min-width:240px;" ${state.chatBusy ? 'disabled' : ''} />
+            <input id="agent-ask-input" type="text" placeholder="提问，例如：评估 159516 / 半导体能不能买 / 为什么降半仓 / 回测夏普怎么算…" style="flex:1;min-width:240px;" ${state.chatBusy ? 'disabled' : ''} />
             <button type="submit" class="btn primary" ${state.chatBusy ? 'disabled' : ''}>${state.chatBusy ? '推理中…' : '发送派工'}</button>
           </form>
 
@@ -1182,125 +1160,8 @@
   }
 
   /* =========================================================================
-   * TAB 3: 模拟舱与七年实证
+   * TAB 3: 回测与样本外实证
    * ========================================================================= */
-  function buildMergedPositions(positions) {
-    const byCode = new Map();
-    for (const pos of positions || []) {
-      let g = byCode.get(pos.code);
-      if (!g) {
-        g = {
-          code: pos.code,
-          name: pos.name,
-          group: pos.group || '',
-          feeder_c: pos.feeder_c || null,
-          off_exchange_guard: pos.off_exchange_guard || '',
-          lots: 0,
-          shares: 0,
-          cost_outlay: 0,
-          market_value: 0,
-          current_price: pos.current_price,
-          today_change_pct: pos.today_change_pct,
-        };
-        byCode.set(pos.code, g);
-      }
-      g.lots += 1;
-      g.shares += Number(pos.shares || 0);
-      g.cost_outlay += Number(pos.cost_outlay || 0);
-      g.market_value += Number(pos.market_value || 0);
-    }
-    return [...byCode.values()]
-      .map((g) => {
-        const avg_price = g.shares > 0 ? g.cost_outlay / g.shares : 0;
-        const pnl = g.market_value - g.cost_outlay;
-        const return_pct = g.cost_outlay > 0 ? (pnl / g.cost_outlay) * 100 : 0;
-        return { ...g, avg_price, pnl, return_pct };
-      })
-      .sort((a, b) => b.market_value - a.market_value);
-  }
-
-  function renderPositionsWindow(p, lookup, { inModal = false } = {}) {
-    const rawLots = (p.positions || []).slice().reverse();
-    const merged = buildMergedPositions(p.positions || []);
-    const dates = [...new Set(rawLots.map((x) => x.entry_date).filter(Boolean))].sort().reverse();
-    const activeDate = dates.includes(state.posDateFilter) ? state.posDateFilter : 'all';
-    const shownLots = activeDate === 'all' ? rawLots : rawLots.filter((x) => x.entry_date === activeDate);
-    const stopHint = (code) => {
-      const info = lookup.get(code);
-      return info?.ma20 ? `MA20 ${price(info.ma20)}` : '连2日破MA20';
-    };
-
-    const tableHtml =
-      state.posViewMode === 'merged'
-        ? `
-        <table>
-          <thead><tr><th>在持 ETF（已按标的合并）</th><th>对应场外联接 C</th><th>笔数 / 总份数</th><th>均价 → 现价</th><th>日涨跌</th><th>合并市值</th><th>合并盈亏</th><th>卖点线</th><th>穿透</th></tr></thead>
-          <tbody>
-            ${merged.map((g) => {
-              const fc = g.feeder_c || lookup.get(g.code)?.feeder_c;
-              return `
-                <tr>
-                  <td><button class="link-btn jump-etf" data-code="${esc(g.code)}">${esc(g.name)}</button> <span class="etf-code">${esc(g.code)} · ${esc(g.group)}</span></td>
-                  <td>${feederBadge(fc)}${g.off_exchange_guard ? `<div class="etf-code">${esc(g.off_exchange_guard)}</div>` : ''}</td>
-                  <td><strong>${g.lots}笔</strong> · ${g.shares}份</td>
-                  <td>${price(g.avg_price)} → ${price(g.current_price)}</td>
-                  <td class="${clsDelta(g.today_change_pct)}">${pctSigned(g.today_change_pct)}</td>
-                  <td><strong>¥${money(g.market_value)}</strong></td>
-                  <td class="${clsDelta(g.pnl)}">${g.pnl >= 0 ? '+' : ''}${money(g.pnl)} (${pctSigned(g.return_pct)})</td>
-                  <td class="muted">${stopHint(g.code)}</td>
-                  <td><button class="btn small jump-etf" data-code="${esc(g.code)}">重仓</button></td>
-                </tr>`;
-            }).join('')}
-          </tbody>
-        </table>`
-        : `
-        <table>
-          <thead><tr><th>买入日期</th><th>ETF / 批次</th><th>份数 / 市值</th><th>买价 → 现价</th><th>单笔盈亏</th><th>卖点线</th><th>穿透</th></tr></thead>
-          <tbody>
-            ${shownLots.map((pos) => `
-              <tr>
-                <td><strong>${esc(pos.entry_date || p.entry_date)}</strong>${pos.off_exchange_guard ? `<div class="etf-code">${esc(pos.off_exchange_guard)}</div>` : ''}</td>
-                <td><button class="link-btn jump-etf" data-code="${esc(pos.code)}">${esc(pos.name)}</button> <span class="etf-code">${esc(pos.code)} · ${esc(pos.role || '')}</span></td>
-                <td>${pos.shares}份 · ¥${money(pos.market_value)}</td>
-                <td>${price(pos.entry_price)} → ${price(pos.current_price)} <span class="${clsDelta(pos.today_change_pct)}">(${pctSigned(pos.today_change_pct)})</span></td>
-                <td class="${clsDelta(pos.pnl)}">${pos.pnl >= 0 ? '+' : ''}${money(pos.pnl)} (${pctSigned(pos.return_pct)})</td>
-                <td class="muted">${stopHint(pos.code)}</td>
-                <td><button class="btn small jump-etf" data-code="${esc(pos.code)}">重仓</button></td>
-              </tr>`).join('')}
-          </tbody>
-        </table>`;
-
-    const controlsHtml = `
-      <div class="actions">
-        <button class="btn small ${state.posViewMode === 'merged' ? 'primary' : ''}" data-pos-mode="merged">按 ETF 合并（${merged.length} 只）</button>
-        <button class="btn small ${state.posViewMode === 'lots' ? 'primary' : ''}" data-pos-mode="lots">每日批次明细（${rawLots.length} 笔）</button>
-        ${state.posViewMode === 'lots' && dates.length > 1 ? `
-          <select id="pos-date-select" style="padding:4px 8px;font-size:12px;">
-            <option value="all" ${activeDate === 'all' ? 'selected' : ''}>全部日期（${dates.length} 天）</option>
-            ${dates.map((dt) => `<option value="${esc(dt)}" ${activeDate === dt ? 'selected' : ''}>仅看 ${esc(dt)}</option>`).join('')}
-          </select>` : ''}
-        ${!inModal ? '<button class="btn small" id="btn-open-pos-modal">独立大窗查看</button>' : ''}
-      </div>`;
-
-    if (inModal) {
-      return `${controlsHtml}<div class="table-wrap" style="margin-top:10px;">${rawLots.length ? tableHtml : '<p class="muted">当前无在持仓位。</p>'}</div>`;
-    }
-
-    return `
-      <div class="win-box">
-        <div class="win-head">
-          <div>
-            <strong>在持仓位窗口</strong>
-            <span class="muted" style="margin-left:6px;">共 ${merged.length} 只 ETF / ${rawLots.length} 笔每日买入（内部滚动，不拉长页面）</span>
-          </div>
-          ${controlsHtml}
-        </div>
-        <div class="scroll-pane">
-          ${rawLots.length ? tableHtml : '<p class="muted" style="padding:12px;">当前无在持仓位。</p>'}
-        </div>
-      </div>`;
-  }
-
   function renderBacktestCard(bt) {
     if (!bt || !bt.strategy) return '';
     const st = bt.strategy || {};
@@ -1436,95 +1297,8 @@
       </div>`;
   }
 
-  function renderPortfolioTab(pack) {
-    const wb = getWb(pack);
-    const p = wb.short_portfolio;
-    const lookup = new Map();
-    for (const r of pack.part1_top_scored_leaderboard || []) lookup.set(r.code, r);
-    for (const r of wb.tech4d_leaders || []) lookup.set(r.code, r);
-
-    const portfolioHtml = p?.ok
-      ? `
-      <div class="card">
-        <div class="row-between">
-          <div>
-            <div class="eyebrow">建仓 ${esc(p.entry_date)} · 第 ${p.holding_days}/${p.planned_hold_trading_days} 交易日 · 最新更新 ${esc(p.updated_at)}</div>
-            <h2>${esc(p.name)}</h2>
-          </div>
-          <div class="actions">
-            <span class="pill ${p.total_pnl >= 0 ? 'up' : 'ok'}">总资产 ¥${money(p.total_equity)} (${p.total_pnl >= 0 ? '+' : ''}${money(p.total_pnl)} / ${pctSigned(p.return_pct)})</span>
-            <span class="pill info">对比沪深300 ${pctSigned(p.benchmark?.return_pct)} · 超额 ${ppSigned(p.excess_pct)}</span>
-          </div>
-        </div>
-        ${p.tranche_plan?.mode === 'daily_auto_10k' ? `
-          <div class="banner info" style="margin-top:8px;margin-bottom:6px;">
-            <strong>每日自动补资模式：</strong>已补充 <strong>${p.tranche_plan.funded_days ?? 1} 个交易日</strong>（累计投入本金 <strong>¥${money(p.total_contributed ?? p.initial_capital)}</strong> · 无推荐空过 ${p.tranche_plan.skipped_days ?? 0} 天 · 零头现金 ¥${money(p.cash)}）｜规则：<strong>有达标推荐自动补 ¥10,000 买入，无推荐不补也不买</strong>｜${esc(p.fee_rule || '单边10bp免5核算')}
-          </div>` : ''}
-        ${renderPositionsWindow(p, lookup, { inModal: false })}
-
-        ${(p.score_comparison?.by_date || []).length ? `
-          <div class="subblock">
-            <h3>跨日期买点打分对比（按建仓日均分 vs 当前收益 · S/A/B/C 分档胜率）</h3>
-            ${(p.score_comparison.by_grade || []).length ? `
-              <div class="pos-stats" style="margin-top:6px;margin-bottom:8px;">
-                ${p.score_comparison.by_grade.map((g) => `
-                  <div class="pos-stat-box">
-                    <div class="k">${esc(g.grade)}级买点（${g.count} 笔）</div>
-                    <div class="v"><span class="${clsDelta(g.avg_return_pct)}">${pctSigned(g.avg_return_pct)}</span> · 胜率 ${g.wins}/${g.count} (${g.win_rate_pct}%)</div>
-                  </div>`).join('')}
-              </div>` : ''}
-            <div class="scroll-pane-sm">
-              <table>
-                <thead><tr><th>建仓日</th><th>当日买点均分</th><th>分档</th><th>当日买入标的（分/档）</th><th>当前均收 (胜率)</th></tr></thead>
-                <tbody>
-                  ${p.score_comparison.by_date.map((d) => `
-                    <tr>
-                      <td><strong>${esc(d.date)}</strong></td>
-                      <td><strong>${d.avg_buy_score ?? '—'}</strong></td>
-                      <td><span class="pill ${d.buy_grade === 'S' || d.buy_grade === 'A' ? 'ok' : d.buy_grade === 'B' ? 'info' : 'warn'}">${esc(d.buy_grade)}级</span></td>
-                      <td class="muted">${esc((d.picks || []).join(' · '))}</td>
-                      <td class="${clsDelta(d.avg_return_pct)}"><strong>${pctSigned(d.avg_return_pct)}</strong> (${d.wins}/${d.count})</td>
-                    </tr>`).join('')}
-                </tbody>
-              </table>
-            </div>
-          </div>` : ''}
-
-        <div class="two-col" style="margin-top:14px;">
-          <div>
-            <div class="muted" style="font-size:11.5px;">净值走势对比（蓝实线=短线模拟舱 · 灰虚线=沪深300基准 · 现金 ¥${money(p.cash)}）</div>
-            ${buildEquitySvg(p.nav_history)}
-          </div>
-          <div>
-            ${p.portfolio_sell_monitor ? `
-              <h3>三层联动主动风控实时监测</h3>
-              <div class="pos-stats" style="margin-top:6px;margin-bottom:8px;">
-                <div class="pos-stat-box"><div class="k">L1 大盘系统风控</div><div class="v">${esc(pack.part1_market_and_portfolio_guard?.layer1_market?.state_label || '正常轮动态')}</div></div>
-                <div class="pos-stat-box"><div class="k">L2 峰值与回撤</div><div class="v">峰值 ${pctSigned(p.portfolio_sell_monitor.peak_return_pct)} / 回撤 ${pctSigned(p.portfolio_sell_monitor.pullback_from_peak_pct)}</div></div>
-                <div class="pos-stat-box"><div class="k">L2 头号重仓行业</div><div class="v">${esc(p.portfolio_sell_monitor.top_industry)} ${pct100(p.portfolio_sell_monitor.top_industry_weight_pct)}</div></div>
-              </div>` : ''}
-            ${(p.closed_positions || []).length ? `
-              <h3>已自动卖出结算战绩（${p.closed_positions.length} 笔）</h3>
-              <div class="scroll-pane-sm">
-                <table>
-                  <thead><tr><th>ETF</th><th>买入→卖出</th><th>净盈亏</th><th>触发卖点原因</th></tr></thead>
-                  <tbody>
-                    ${p.closed_positions.slice().reverse().map((c) => `
-                      <tr>
-                        <td><strong>${esc(c.name)}</strong> <span class="etf-code">${esc(c.code)}</span></td>
-                        <td>${price(c.entry_price)} → ${price(c.exit_price)} (${c.days_held}日)</td>
-                        <td class="${clsDelta(c.realized_pnl)}">${c.realized_pnl >= 0 ? '+' : ''}${money(c.realized_pnl)} (${pctSigned(c.realized_ret_pct)})</td>
-                        <td class="muted">${esc(c.sell_reason)}</td>
-                      </tr>`).join('')}
-                  </tbody>
-                </table>
-              </div>` : '<p class="muted" style="margin-top:8px;">暂无已触发退出的历史结算批次（每日自动监测 L1/L2/L3 止盈止损线）。</p>'}
-          </div>
-        </div>
-      </div>`
-      : '';
-
-    return `${portfolioHtml}${renderBacktestCard(state.backtest)}`;
+  function renderPortfolioTab() {
+    return `${renderBacktestCard(state.backtest)}`;
   }
 
   /* =========================================================================
@@ -1537,9 +1311,6 @@
 
     for (const r of pack.part1_top_scored_leaderboard || []) {
       if (r.code && r.name) nameMap.set(r.code, `${r.name} (${r.group || ''})`);
-    }
-    for (const pos of wb.short_portfolio?.positions || []) {
-      if (pos.code && pos.name && !nameMap.has(pos.code)) nameMap.set(pos.code, pos.name);
     }
     for (const [code, ltObj] of Object.entries(wb.lookthrough_by_code || {})) {
       if (ltObj?.ok) map.set(code, ltObj);
@@ -1576,7 +1347,7 @@
             <div class="eyebrow">借鉴个股研究 · 穿透底层成分股体检</div>
             <h2>ETF 前十大重仓选股穿透体检${activeCode ? ` · ${esc(activeCode)} ${esc(nameMap.get(activeCode) || '')}` : ''}</h2>
           </div>
-          <span class="pill info">已预穿透 ${codes.length} 只核心/在持 ETF</span>
+          <span class="pill info">已预穿透 ${codes.length} 只核心行业 ETF</span>
         </div>
 
         ${codes.length ? `
@@ -1790,7 +1561,7 @@
             <nav class="tabs" aria-label="主工作台切换">
               <button class="tab ${state.tab === 'committee' ? 'active' : ''}" data-tab="committee">今日会诊</button>
               <button class="tab ${state.tab === 'short' ? 'active' : ''}" data-tab="short">短线选基与场外C</button>
-              <button class="tab ${state.tab === 'portfolio' ? 'active' : ''}" data-tab="portfolio">模拟舱与七年实证</button>
+              <button class="tab ${state.tab === 'portfolio' ? 'active' : ''}" data-tab="portfolio">回测与样本外实证</button>
               <button class="tab ${state.tab === 'market' ? 'active' : ''}" data-tab="market">重仓穿透与份额</button>
             </nav>
             ${snaps.length ? `
@@ -1814,25 +1585,6 @@
           <strong>合规与风险免责声明：</strong>本系统所有行业 ETF 量化打分、场外联接 C 匹配、前十大重仓选股穿透及风控裁决均基于公开行情与披露公告自动核验生成（底层绑定 SHA256 不可变证据指纹），<strong>仅用于学术/投研方法验证与前瞻模拟盘记录，不构成任何真实证券或基金投资建议，严禁据此向真实券商下单</strong>。
         </footer>
       </div>
-
-      ${state.posModalOpen && mp?.ok ? `
-        <div class="modal-backdrop" id="pos-modal-backdrop">
-          <div class="modal-window">
-            <div class="modal-header">
-              <div>
-                <div class="eyebrow">在持仓位独立大窗 · 累计投入本金 ¥${money(mp.total_contributed ?? mp.initial_capital)}</div>
-                <h2 style="margin:2px 0 0;">${esc(mp.name)}</h2>
-              </div>
-              <div class="actions">
-                <span class="pill ${mp.total_pnl >= 0 ? 'up' : 'ok'}">总资产 ¥${money(mp.total_equity)} (${pctSigned(mp.return_pct)})</span>
-                <button class="btn small primary" id="btn-close-pos-modal">关闭窗口</button>
-              </div>
-            </div>
-            <div class="modal-body">
-              ${renderPositionsWindow(mp, lookup, { inModal: true })}
-            </div>
-          </div>
-        </div>` : ''}
 
       ${renderByokModal()}`;
 

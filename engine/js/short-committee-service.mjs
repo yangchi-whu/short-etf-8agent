@@ -290,18 +290,15 @@ function buildBaselineSynergyVerdict(target, leadersEvidence) {
   const finalRatio = Number((1.0 * volBudgetRatio).toFixed(2));
   const sweepRatio = Number(Math.max(0, 1.0 - finalRatio).toFixed(2));
   const volNote = volBudgetRatio < 0.99 ? `（经 ATR 波动率预算缩放至 ${Math.round(finalRatio * 100)}%，余 ${Math.round(sweepRatio * 100)}% 留存货基抑波）` : '';
-  const capNote = portfolioCapHit ? `（注：模拟舱今日已建仓该方向，组合层提示「${q.block_reason}」，空仓账户可按建议槽位执行，已满额账户勿重复超配）` : '';
   return {
     verdict_code: 'RESONANCE_PASS',
-    verdict_label: portfolioCapHit
-      ? `🟢 技术面 × 基本面共振达标（单标的 ${Math.round(finalRatio * 100)}% 放行 · 模拟舱已持满勿重复加码）`
-      : `🟢 技术面 × 基本面共振放行（建议 ${Math.round(finalRatio * 100)}% 夏普最优槽位）`,
+    verdict_label: `🟢 技术面 × 基本面共振放行（建议 ${Math.round(finalRatio * 100)}% 夏普最优槽位）`,
     agent_tier_ratio: 1.0,
     vol_budget_ratio: Number(volBudgetRatio.toFixed(3)),
     recommended_position_ratio: finalRatio,
     cash_sweep_ratio: sweepRatio,
     cash_sweep_target: cashSweepTarget,
-    rationale: `第一部分短线单标的量化过线（${q.buy_score}分/${q.buy_grade}级，RRG ${q.rrg_quad || '强势'}），且前三大重仓龙头核心趋势同步、主业盈利与公告未见暗雷，技术趋势与底层基本面整体共振。${volNote}${capNote}`,
+    rationale: `第一部分短线单标的量化过线（${q.buy_score}分/${q.buy_grade}级，RRG ${q.rrg_quad || '强势'}），且前三大重仓龙头核心趋势同步、主业盈利与公告未见暗雷，技术趋势与底层基本面整体共振。${volNote}`,
     cautions,
   };
 }

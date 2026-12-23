@@ -49,7 +49,7 @@
           "etf_name": "科创芯片ETF嘉实",
           "industry_group": "半导体",
           "verdict_code": "RESONANCE_PASS",
-          "verdict_label": "🟢 技术面 × 基本面共振达标（单标的 100% 放行 · 模拟舱已持满勿重复加码）",
+          "verdict_label": "🟢 技术面 × 基本面共振达标（单标的 100% 放行）",
           "position_ratio": 1.0
         }
       ]

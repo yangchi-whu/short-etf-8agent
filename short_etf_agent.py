@@ -84,14 +84,9 @@ def render_markdown_report(pack: dict) -> str:
 
     guard = pack.get("part1_market_and_portfolio_guard") or {}
     l1 = guard.get("layer1_market") or {}
-    l2 = guard.get("layer2_portfolio") or {}
     if l1:
         lines.append(
             f"- **L1 大盘双开关水位**：`{l1.get('state_label', '—')}`（沪深300 > MA60：`{l1.get('hs300_above_ma60')}`，行业站上 MA20 广度：`{l1.get('breadth_ma20_pct')}%`）"
-        )
-    if l2:
-        lines.append(
-            f"- **L2 短线模拟舱组合水位**：当前累计收益率 `{l2.get('portfolio_return_pct')}%`（历史峰值 `{l2.get('peak_return_pct')}%`），第一大重仓行业 `{l2.get('top_industry')}`（占比 `{l2.get('top_industry_weight_pct')}%`，红线 `≤35%`）"
         )
 
     lines.extend([
@@ -104,10 +99,8 @@ def render_markdown_report(pack: dict) -> str:
     for c in (pack.get("part1_top_scored_leaderboard") or [])[:10]:
         pe_p = (c.get("valuation") or {}).get("pe_pct")
         pe_txt = f"{pe_p}%" if pe_p is not None else "—"
-        if c.get("quant_passed"):
+        if c.get("quant_passed") or c.get("pure_signal_passed"):
             q_ok = "✅ 量化过线"
-        elif c.get("pure_signal_passed"):
-            q_ok = f"✅ 单标的过线（模拟舱已持满：{c.get('block_reason')}）"
         else:
             q_ok = f"⛔ 拦截（{c.get('pure_block_reason') or c.get('block_reason')}）"
         lines.append(

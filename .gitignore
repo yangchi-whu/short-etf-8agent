@@ -9,6 +9,8 @@ __pycache__/
 .vscode/
 .idea/
 
-# Optional local env secrets (never commit API keys)
+# Optional local env secrets & personal paper-trading ledgers (never publish)
 .env
 .env.local
+data/*ledger*.json
+*模拟舱*
